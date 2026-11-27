@@ -1292,6 +1292,153 @@ describe("McpdClient", () => {
     });
   });
 
+  describe("getAgentTools name collisions", () => {
+    // NOTE: The responses are queued in the order the client requests them.
+    function mockServersWithTools(toolNames: Record<string, string[]>) {
+      const servers = Object.keys(toolNames);
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => servers,
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: servers.map((name) => ({
+            name,
+            status: "ok",
+            latency: "1ms",
+            lastChecked: "2025-10-07T15:00:00Z",
+            lastSuccessful: "2025-10-07T15:00:00Z",
+          })),
+        }),
+      });
+
+      for (const server of servers) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            tools: (toolNames[server] ?? []).map((name) => ({
+              name,
+              description: `Tool ${name}`,
+              inputSchema: { type: "object", properties: {} },
+            })),
+          }),
+        });
+      }
+    }
+
+    it("should throw for colliding tool names in array format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "array" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should throw for colliding tool names in object format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "object" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should throw for colliding tool names in map format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "map" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should name both tools and the generated name in the error", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user/profile"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(
+        /crm__user_profile.*user\.profile.*user\/profile/s,
+      );
+    });
+
+    it("should throw for colliding names across servers", async () => {
+      mockServersWithTools({ "sales.eu": ["lookup"], sales_eu: ["lookup"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(
+        /sales_eu__lookup.*sales\.eu.*sales_eu/s,
+      );
+    });
+
+    it("should throw when the leading-character guard creates the clash", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(/_2x__lookup/);
+    });
+
+    it("should not throw when the colliding server is filtered out", async () => {
+      mockServersWithTools({
+        crm: ["user.profile", "user_profile"],
+        math: ["add"],
+      });
+
+      const tools = await client.getAgentTools({ servers: ["math"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?.name).toBe("math__add");
+    });
+
+    it("should not throw when the colliding tool is filtered out", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      const tools = await client.getAgentTools({ tools: ["user_profile"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?._toolName).toBe("user_profile");
+    });
+
+    it("should accept a server that lists the same tool twice", async () => {
+      mockServersWithTools({ math: ["add", "add"] });
+
+      const tools = await client.getAgentTools({ format: "object" });
+
+      expect(Object.keys(tools)).toEqual(["math__add"]);
+    });
+
+    it("should keep both listings of a repeated tool in array format", async () => {
+      mockServersWithTools({ math: ["add", "add"] });
+
+      const first = await client.getAgentTools({ format: "array" });
+      const second = await client.getAgentTools({ format: "array" });
+
+      expect(first).toHaveLength(2);
+      expect(first[0]).toBe(first[1]);
+
+      // NOTE: The second call reads the cache, which holds one entry per tool.
+      expect(second).toHaveLength(1);
+    });
+
+    it("should still reject on a second call, which reads the cache", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+
+      const callsAfterFirst = mockFetch.mock.calls.length;
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+
+      // The cache holds both tools, so the second call fetches nothing.
+      expect(mockFetch.mock.calls.length).toBe(callsAfterFirst);
+    });
+
+    it("should still reject when filtering on the generated name", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(
+        client.getAgentTools({ tools: ["crm__user_profile"] }),
+      ).rejects.toThrow(McpdError);
+    });
+  });
+
   describe("PipelineError handling", () => {
     it("should throw PipelineError for response pipeline failure", async () => {
       mockFetch.mockResolvedValueOnce({
