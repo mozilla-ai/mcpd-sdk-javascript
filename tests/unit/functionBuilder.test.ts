@@ -342,6 +342,28 @@ describe("FunctionBuilder", () => {
       expect(builder.getCacheSize()).toBe(0);
     });
 
+    it("should not share a cache entry between distinct name pairs", () => {
+      const nestedTool: Tool = {
+        name: "b__c",
+        description: "test",
+        inputSchema: { type: "object" },
+      };
+      const splitTool: Tool = {
+        name: "c",
+        description: "test",
+        inputSchema: { type: "object" },
+      };
+
+      const nested = builder.createFunctionFromSchema(nestedTool, "a");
+      const split = builder.createFunctionFromSchema(splitTool, "a__b");
+
+      expect(builder.getCacheSize()).toBe(2);
+      expect(nested._serverName).toBe("a");
+      expect(nested._toolName).toBe("b__c");
+      expect(split._serverName).toBe("a__b");
+      expect(split._toolName).toBe("c");
+    });
+
     it("should create new functions after cache clear", () => {
       const schema: Tool = {
         name: "test",

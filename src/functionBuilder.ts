@@ -188,7 +188,8 @@ export class FunctionBuilder {
    * @returns A callable JavaScript function with metadata
    */
   createFunctionFromSchema(schema: Tool, serverName: string): AgentFunction {
-    const cacheKey = `${serverName}__${schema.name}`;
+    // The key is structured, so no two name pairs can alias each other.
+    const cacheKey = JSON.stringify([serverName, schema.name]);
 
     // Return cached function if it exists
     if (this.#functionCache.has(cacheKey)) {
@@ -201,7 +202,8 @@ export class FunctionBuilder {
       return generatedFunction;
     } catch (error) {
       throw new McpdError(
-        `Error creating function ${cacheKey}: ${(error as Error).message}`,
+        `Error creating function for tool "${schema.name}" on server ` +
+          `"${serverName}": ${(error as Error).message}`,
         error as Error,
       );
     }
