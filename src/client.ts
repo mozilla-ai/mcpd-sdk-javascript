@@ -891,6 +891,9 @@ export class McpdClient {
    * Unhealthy servers are automatically filtered out and skipped (with optional warnings
    * when logging is enabled) to ensure the method returns quickly without waiting for timeouts.
    *
+   * A healthy server that then fails to list its tools is not skipped, because
+   * the returned collection would be incomplete with no signal to the caller.
+   *
    * Tool fetches from multiple servers are executed concurrently for optimal performance.
    * Functions are cached indefinitely until explicitly cleared.
    *
@@ -920,6 +923,30 @@ export class McpdClient {
         tools: await this.#getToolsByServer(serverName),
       })),
     );
+
+    // NOTE: allSettled preserves the input order, so the index identifies
+    // the server.
+    const failedServers = healthyServers.filter(
+      (_, index) => results[index]?.status === "rejected",
+    );
+
+    if (failedServers.length > 0) {
+      const label = failedServers.length === 1 ? "server" : "servers";
+      const names = failedServers.map((name) => `"${name}"`).join(", ");
+      const rejection = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+
+      throw new McpdError(
+        `Unable to list tools for ${label} ${names}. No tools are returned, ` +
+          `because the collection would otherwise be incomplete with no ` +
+          `error. Retry, or wait for the health check to skip a server that ` +
+          `stays unreachable. The servers option filters after every ` +
+          `healthy server is queried, so it cannot skip a failing one.`,
+        rejection?.reason instanceof Error ? rejection.reason : undefined,
+      );
+    }
 
     // Build functions from tool schemas.
     const agentTools: AgentFunction[] = results
@@ -965,7 +992,8 @@ export class McpdClient {
    * @throws {TimeoutError} If requests to the daemon time out
    * @throws {AuthenticationError} If API key authentication fails
    * @throws {McpdError} If unable to retrieve health status, server list, or generate functions,
-   *                     or if two of the requested tools generate the same function name
+   *                     if a healthy server fails to list its tools, or if two of the requested
+   *                     tools generate the same function name
    *
    * @example
    * ```typescript

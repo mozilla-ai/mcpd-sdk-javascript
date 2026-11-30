@@ -1439,6 +1439,114 @@ describe("McpdClient", () => {
     });
   });
 
+  describe("getAgentTools partial failures", () => {
+    // NOTE: The responses are queued in the order the client requests them.
+    function mockServers(names: string[]) {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => names });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: names.map((name) => ({
+            name,
+            status: "ok",
+            latency: "1ms",
+            lastChecked: "2025-10-07T15:00:00Z",
+            lastSuccessful: "2025-10-07T15:00:00Z",
+          })),
+        }),
+      });
+    }
+
+    function mockToolsOk(toolName: string) {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          tools: [
+            {
+              name: toolName,
+              description: `Tool ${toolName}`,
+              inputSchema: { type: "object", properties: {} },
+            },
+          ],
+        }),
+      });
+    }
+
+    it("should throw when a healthy server fails to list its tools", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockToolsOk("now");
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+    });
+
+    it("should name the failed server and keep the cause", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockToolsOk("now");
+
+      const error = await client.getAgentTools().catch((e: unknown) => e);
+
+      expect((error as Error).message).toMatch(/math/);
+      expect((error as Error).cause).toBeDefined();
+    });
+
+    it("should name every server that failed", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+
+      await expect(client.getAgentTools()).rejects.toThrow(/math.*time/s);
+    });
+
+    it("should throw even when the failing server is filtered out", async () => {
+      mockServers(["math", "time"]);
+      mockToolsOk("add");
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+
+      // NOTE: The servers option filters after every healthy server is
+      // queried, so it cannot skip a failing one.
+      await expect(client.getAgentTools({ servers: ["math"] })).rejects.toThrow(
+        /time/,
+      );
+    });
+
+    it("should still skip an unhealthy server without throwing", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ["math", "broken"],
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: [
+            {
+              name: "math",
+              status: "ok",
+              latency: "1ms",
+              lastChecked: "2025-10-07T15:00:00Z",
+              lastSuccessful: "2025-10-07T15:00:00Z",
+            },
+            {
+              name: "broken",
+              status: "unreachable",
+              latency: "1ms",
+              lastChecked: "2025-10-07T15:00:00Z",
+              lastSuccessful: "2025-10-07T15:00:00Z",
+            },
+          ],
+        }),
+      });
+      mockToolsOk("add");
+
+      const tools = await client.getAgentTools();
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?.name).toBe("math__add");
+    });
+  });
+
   describe("PipelineError handling", () => {
     it("should throw PipelineError for response pipeline failure", async () => {
       mockFetch.mockResolvedValueOnce({

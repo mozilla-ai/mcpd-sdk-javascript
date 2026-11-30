@@ -458,6 +458,10 @@ Generate (cached) callable functions that work directly with AI agent frameworks
 > Generated functions are cached for performance. Once cached, subsequent calls return cached functions regardless of filter parameters.
 > To force regeneration, either call `client.clearAgentToolsCache()` first, or use the `refreshCache: true` option.
 
+##### Unreachable servers
+
+An unhealthy server is skipped, and a warning is logged when logging is enabled. A server that reports healthy and then fails to list its tools is a different case: `getAgentTools()` throws an `McpdError` naming every server that failed, rather than returning a collection that is quietly missing their tools. The `servers` option does not avoid this, because every healthy server is queried before the filter runs.
+
 ##### Generated function names
 
 Each generated function is named `{server}__{tool}`. The server name and the tool name are each converted to the character set that function-calling APIs accept: letters, digits, underscores and hyphens. Any other character becomes an underscore, and a name that does not start with a letter or an underscore gains a leading underscore. The name is not shortened, so a long server name and tool name can produce a name that a function-calling API rejects as too long.
