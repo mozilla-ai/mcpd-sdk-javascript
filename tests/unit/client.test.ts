@@ -1430,6 +1430,33 @@ describe("McpdClient", () => {
       expect(mockFetch.mock.calls.length).toBe(callsAfterFirst);
     });
 
+    it("should not resolve a two-server clash with a tool filter", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      // NOTE: Both tools really are named "lookup", so the filter keeps both.
+      await expect(client.getAgentTools({ tools: ["lookup"] })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should resolve a two-server clash with a server filter", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      const tools = await client.getAgentTools({ servers: ["2x"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?._serverName).toBe("2x");
+    });
+
+    it("should not resolve a one-server clash with a server filter", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      // NOTE: Both tools are on the same server, so the filter keeps both.
+      await expect(client.getAgentTools({ servers: ["crm"] })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
     it("should still reject when filtering on the generated name", async () => {
       mockServersWithTools({ crm: ["user.profile", "user_profile"] });
 
