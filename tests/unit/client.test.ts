@@ -1404,17 +1404,15 @@ describe("McpdClient", () => {
       expect(Object.keys(tools)).toEqual(["math__add"]);
     });
 
-    it("should keep both listings of a repeated tool in array format", async () => {
+    it("should return one entry when a server lists a tool twice", async () => {
       mockServersWithTools({ math: ["add", "add"] });
 
       const first = await client.getAgentTools({ format: "array" });
       const second = await client.getAgentTools({ format: "array" });
 
-      expect(first).toHaveLength(2);
-      expect(first[0]).toBe(first[1]);
-
-      // NOTE: The second call reads the cache, which holds one entry per tool.
+      expect(first).toHaveLength(1);
       expect(second).toHaveLength(1);
+      expect(first[0]).toBe(second[0]);
     });
 
     it("should still reject on a second call, which reads the cache", async () => {
