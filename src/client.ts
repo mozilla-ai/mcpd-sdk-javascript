@@ -949,6 +949,7 @@ export class McpdClient {
     }
 
     // Build functions from tool schemas.
+    const seenTools = new Set<string>();
     const agentTools: AgentFunction[] = results
       .filter((result) => result.status === "fulfilled")
       .flatMap((result) => {
@@ -959,6 +960,16 @@ export class McpdClient {
             serverName,
           ),
         );
+      })
+      // NOTE: A server can list one tool twice. Only the first listing is
+      // kept, so every format and every call report one entry per tool.
+      .filter((tool) => {
+        const key = JSON.stringify([tool._serverName, tool._toolName]);
+        const isRepeat = seenTools.has(key);
+
+        seenTools.add(key);
+
+        return !isRepeat;
       });
 
     return agentTools;
