@@ -204,10 +204,12 @@ export class FunctionBuilder {
       this.#functionCache.set(cacheKey, generatedFunction);
       return generatedFunction;
     } catch (error) {
+      const cause = error instanceof Error ? error : new Error(String(error));
+
       throw new McpdError(
         `Error creating function for tool "${schema.name}" on server ` +
-          `"${serverName}": ${(error as Error).message}`,
-        error as Error,
+          `"${serverName}": ${cause.message}`,
+        cause,
       );
     }
   }

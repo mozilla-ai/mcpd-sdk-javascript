@@ -65,6 +65,19 @@ describe("FunctionBuilder", () => {
       expect(builder.getCacheSize()).toBe(1);
     });
 
+    it("should report a thrown non-error without saying undefined", () => {
+      const schema = {
+        name: "boom",
+        get inputSchema(): never {
+          throw "a plain string, not an Error";
+        },
+      } as unknown as Tool;
+
+      expect(() => builder.createFunctionFromSchema(schema, "server")).toThrow(
+        /a plain string, not an Error/,
+      );
+    });
+
     it("should handle functions without input schema", () => {
       const schema: Tool = {
         name: "simple_tool",
