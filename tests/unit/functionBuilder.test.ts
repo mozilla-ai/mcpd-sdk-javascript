@@ -158,6 +158,18 @@ describe("FunctionBuilder", () => {
       expect(func.name).toBe("_2nd-server__search");
     });
 
+    it("should not shorten a long name", () => {
+      const toolName = "t".repeat(128);
+
+      const func = builder.createFunctionFromSchema(
+        toolNamed(toolName),
+        "inventory",
+      );
+
+      expect(func.name).toBe(`inventory__${toolName}`);
+      expect(func.name.length).toBeGreaterThan(64);
+    });
+
     it("should prefix a qualified name that starts with a hyphen", () => {
       const func = builder.createFunctionFromSchema(
         toolNamed("search"),
