@@ -161,6 +161,9 @@ export class FunctionBuilder {
    * NOTE: Distinct server and tool name pairs can produce the same qualified
    * name. A caller that requires unique names must reject duplicates.
    *
+   * NOTE: The result is not shortened. A long server name and tool name can
+   * produce a name that a function-calling API rejects as too long.
+   *
    * @param serverName - The name of the MCP server hosting the tool
    * @param schemaName - The name of the tool from the schema definition
    * @returns A qualified function name in the format "{server}__{tool}"

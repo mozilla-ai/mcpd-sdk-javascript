@@ -460,7 +460,7 @@ Generate (cached) callable functions that work directly with AI agent frameworks
 
 ##### Generated function names
 
-Each generated function is named `{server}__{tool}`. The server name and the tool name are each converted to the character set that function-calling APIs accept: letters, digits, underscores and hyphens. Any other character becomes an underscore, and a name that does not start with a letter or an underscore gains a leading underscore.
+Each generated function is named `{server}__{tool}`. The server name and the tool name are each converted to the character set that function-calling APIs accept: letters, digits, underscores and hyphens. Any other character becomes an underscore, and a name that does not start with a letter or an underscore gains a leading underscore. The name is not shortened, so a long server name and tool name can produce a name that a function-calling API rejects as too long.
 
 That conversion can map two distinct tools onto one name. For example, `user.profile` and `user_profile` on the same server both become `crm__user_profile`. `getAgentTools()` throws an `McpdError` that names the generated function name and both colliding tools, rather than returning a collection that is missing one of them. Use the `servers` or `tools` option to exclude one of the colliding tools, naming it by its own server or tool name. Filtering on the generated name selects both of them.
 
