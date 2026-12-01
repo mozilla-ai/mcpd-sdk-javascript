@@ -1292,6 +1292,306 @@ describe("McpdClient", () => {
     });
   });
 
+  describe("getAgentTools name collisions", () => {
+    // NOTE: The responses are queued in the order the client requests them.
+    function mockServersWithTools(toolNames: Record<string, string[]>) {
+      const servers = Object.keys(toolNames);
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => servers,
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: servers.map((name) => ({
+            name,
+            status: "ok",
+            latency: "1ms",
+            lastChecked: "2025-10-07T15:00:00Z",
+            lastSuccessful: "2025-10-07T15:00:00Z",
+          })),
+        }),
+      });
+
+      for (const server of servers) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            tools: (toolNames[server] ?? []).map((name) => ({
+              name,
+              description: `Tool ${name}`,
+              inputSchema: { type: "object", properties: {} },
+            })),
+          }),
+        });
+      }
+    }
+
+    it("should throw for colliding tool names in array format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "array" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should throw for colliding tool names in object format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "object" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should throw for colliding tool names in map format", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools({ format: "map" })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should name both tools and the generated name in the error", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user/profile"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(
+        /crm__user_profile.*user\.profile.*user\/profile/s,
+      );
+    });
+
+    it("should throw for colliding names across servers", async () => {
+      mockServersWithTools({ "sales.eu": ["lookup"], sales_eu: ["lookup"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(
+        /sales_eu__lookup.*sales\.eu.*sales_eu/s,
+      );
+    });
+
+    it("should throw when the leading-character guard creates the clash", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(/_2x__lookup/);
+    });
+
+    it("should not throw when the colliding server is filtered out", async () => {
+      mockServersWithTools({
+        crm: ["user.profile", "user_profile"],
+        math: ["add"],
+      });
+
+      const tools = await client.getAgentTools({ servers: ["math"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?.name).toBe("math__add");
+    });
+
+    it("should not throw when the colliding tool is filtered out", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      const tools = await client.getAgentTools({ tools: ["user_profile"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?._toolName).toBe("user_profile");
+    });
+
+    it("should accept a server that lists the same tool twice", async () => {
+      mockServersWithTools({ math: ["add", "add"] });
+
+      const tools = await client.getAgentTools({ format: "object" });
+
+      expect(Object.keys(tools)).toEqual(["math__add"]);
+    });
+
+    it("should return one entry when a server lists a tool twice", async () => {
+      mockServersWithTools({ math: ["add", "add"] });
+
+      const first = await client.getAgentTools({ format: "array" });
+      const second = await client.getAgentTools({ format: "array" });
+
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(first[0]).toBe(second[0]);
+    });
+
+    it("should still reject on a second call, which reads the cache", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+
+      const callsAfterFirst = mockFetch.mock.calls.length;
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+
+      // The cache holds both tools, so the second call fetches nothing.
+      expect(mockFetch.mock.calls.length).toBe(callsAfterFirst);
+    });
+
+    it("should not resolve a two-server clash with a tool filter", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      // NOTE: Both tools really are named "lookup", so the filter keeps both.
+      await expect(client.getAgentTools({ tools: ["lookup"] })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should resolve a two-server clash with a server filter", async () => {
+      mockServersWithTools({ "2x": ["lookup"], _2x: ["lookup"] });
+
+      const tools = await client.getAgentTools({ servers: ["2x"] });
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?._serverName).toBe("2x");
+    });
+
+    it("should not resolve a one-server clash with a server filter", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      // NOTE: Both tools are on the same server, so the filter keeps both.
+      await expect(client.getAgentTools({ servers: ["crm"] })).rejects.toThrow(
+        McpdError,
+      );
+    });
+
+    it("should still reject when filtering on the generated name", async () => {
+      mockServersWithTools({ crm: ["user.profile", "user_profile"] });
+
+      await expect(
+        client.getAgentTools({ tools: ["crm__user_profile"] }),
+      ).rejects.toThrow(McpdError);
+    });
+  });
+
+  describe("getAgentTools partial failures", () => {
+    // NOTE: The responses are queued in the order the client requests them.
+    function mockServers(names: string[]) {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => names });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: names.map((name) => ({
+            name,
+            status: "ok",
+            latency: "1ms",
+            lastChecked: "2025-10-07T15:00:00Z",
+            lastSuccessful: "2025-10-07T15:00:00Z",
+          })),
+        }),
+      });
+    }
+
+    function mockToolsOk(toolName: string) {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          tools: [
+            {
+              name: toolName,
+              description: `Tool ${toolName}`,
+              inputSchema: { type: "object", properties: {} },
+            },
+          ],
+        }),
+      });
+    }
+
+    it("should throw when a healthy server fails to list its tools", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockToolsOk("now");
+
+      await expect(client.getAgentTools()).rejects.toThrow(McpdError);
+    });
+
+    it("should name the failed server and keep the cause", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockToolsOk("now");
+
+      const error = await client.getAgentTools().catch((e: unknown) => e);
+
+      expect((error as Error).message).toMatch(/math/);
+      expect((error as Error).cause).toBeDefined();
+    });
+
+    it("should name every server that failed", async () => {
+      mockServers(["math", "time"]);
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+
+      await expect(client.getAgentTools()).rejects.toThrow(/math.*time/s);
+    });
+
+    it("should throw even when the failing server is filtered out", async () => {
+      mockServers(["math", "time"]);
+      mockToolsOk("add");
+      mockFetch.mockRejectedValueOnce(new Error("socket hang up"));
+
+      // NOTE: The servers option filters after every healthy server is
+      // queried, so it cannot skip a failing one.
+      await expect(client.getAgentTools({ servers: ["math"] })).rejects.toThrow(
+        /time/,
+      );
+    });
+
+    it("should still skip an unhealthy server without throwing", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ["math", "broken"],
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          servers: [
+            {
+              name: "math",
+              status: "ok",
+              latency: "1ms",
+              lastChecked: "2025-10-07T15:00:00Z",
+              lastSuccessful: "2025-10-07T15:00:00Z",
+            },
+            {
+              name: "broken",
+              status: "unreachable",
+              latency: "1ms",
+              lastChecked: "2025-10-07T15:00:00Z",
+              lastSuccessful: "2025-10-07T15:00:00Z",
+            },
+          ],
+        }),
+      });
+      mockToolsOk("add");
+
+      const tools = await client.getAgentTools();
+
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?.name).toBe("math__add");
+    });
+
+    it("should keep the type of a daemon-wide error", async () => {
+      const errorModel = {
+        detail: "Authentication required",
+        status: 401,
+        title: "Unauthorized",
+        type: "about:blank",
+      };
+
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        statusText: "Unauthorized",
+        text: async () => JSON.stringify(errorModel),
+      });
+
+      // NOTE: The health check runs before any tool listing, so a daemon-wide
+      // failure never reaches the per-server collection error.
+      await expect(client.getAgentTools()).rejects.toThrow(AuthenticationError);
+    });
+  });
+
   describe("PipelineError handling", () => {
     it("should throw PipelineError for response pipeline failure", async () => {
       mockFetch.mockResolvedValueOnce({

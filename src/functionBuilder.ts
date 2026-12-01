@@ -138,33 +138,42 @@ export class FunctionBuilder {
   }
 
   /**
-   * Convert a string into a safe JavaScript identifier.
+   * Convert one part of a qualified function name into the character set that
+   * function-calling APIs accept.
    *
-   * This method sanitizes arbitrary strings (like server names or tool names) to create
-   * valid JavaScript identifiers that can be used as function names.
-   * It replaces non-word characters and handles edge cases like leading digits.
+   * NOTE: The mapping is not injective. Two names that differ only in a
+   * replaced character produce the same segment.
    *
-   * @param name - The string to convert into a safe identifier
-   * @returns A string that is a valid JavaScript identifier
+   * @param name - A server name or a tool name
+   * @returns A segment of `A-Z`, `a-z`, `0-9`, `_` and `-` characters
    */
-  private safeName(name: string): string {
-    // Replace non-word characters and leading digits
-    return name.replace(/\W|^(?=\d)/g, "_");
+  private sanitizeNameSegment(name: string): string {
+    return name.replace(/[^A-Za-z0-9_-]/g, "_");
   }
 
   /**
-   * Generate a unique function name from server and tool names.
+   * Build the qualified function name for a tool.
    *
-   * This method creates a qualified function name by combining the server name
-   * and tool name with a double underscore separator. Both names are sanitized
-   * using safeName() to ensure the result is a valid JavaScript identifier.
+   * A name that does not start with a letter or an underscore gains a leading
+   * underscore, because some function-calling APIs reject any other first
+   * character.
+   *
+   * NOTE: Distinct server and tool name pairs can produce the same qualified
+   * name. A caller that requires unique names must reject duplicates.
+   *
+   * NOTE: The result is not shortened. A long server name and tool name can
+   * produce a name that a function-calling API rejects as too long.
    *
    * @param serverName - The name of the MCP server hosting the tool
    * @param schemaName - The name of the tool from the schema definition
-   * @returns A qualified function name in the format "{safe_server}__{safe_tool}"
+   * @returns A qualified function name in the format "{server}__{tool}"
    */
   private functionName(serverName: string, schemaName: string): string {
-    return `${this.safeName(serverName)}__${this.safeName(schemaName)}`;
+    const qualifiedName = `${this.sanitizeNameSegment(serverName)}__${this.sanitizeNameSegment(schemaName)}`;
+
+    return /^[A-Za-z_]/.test(qualifiedName)
+      ? qualifiedName
+      : `_${qualifiedName}`;
   }
 
   /**
@@ -182,7 +191,8 @@ export class FunctionBuilder {
    * @returns A callable JavaScript function with metadata
    */
   createFunctionFromSchema(schema: Tool, serverName: string): AgentFunction {
-    const cacheKey = `${serverName}__${schema.name}`;
+    // The key is structured, so no two name pairs can alias each other.
+    const cacheKey = JSON.stringify([serverName, schema.name]);
 
     // Return cached function if it exists
     if (this.#functionCache.has(cacheKey)) {
@@ -194,9 +204,12 @@ export class FunctionBuilder {
       this.#functionCache.set(cacheKey, generatedFunction);
       return generatedFunction;
     } catch (error) {
+      const cause = error instanceof Error ? error : new Error(String(error));
+
       throw new McpdError(
-        `Error creating function ${cacheKey}: ${(error as Error).message}`,
-        error as Error,
+        `Error creating function for tool "${schema.name}" on server ` +
+          `"${serverName}": ${cause.message}`,
+        cause,
       );
     }
   }

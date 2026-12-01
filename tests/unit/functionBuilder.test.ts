@@ -48,7 +48,7 @@ describe("FunctionBuilder", () => {
 
       const func = builder.createFunctionFromSchema(schema, "test-server");
 
-      expect(func.name).toBe("test_server__test_tool_123");
+      expect(func.name).toBe("test-server__test-tool_123");
     });
 
     it("should cache functions", () => {
@@ -65,6 +65,19 @@ describe("FunctionBuilder", () => {
       expect(builder.getCacheSize()).toBe(1);
     });
 
+    it("should report a thrown non-error without saying undefined", () => {
+      const schema = {
+        name: "boom",
+        get inputSchema(): never {
+          throw "a plain string, not an Error";
+        },
+      } as unknown as Tool;
+
+      expect(() => builder.createFunctionFromSchema(schema, "server")).toThrow(
+        /a plain string, not an Error/,
+      );
+    });
+
     it("should handle functions without input schema", () => {
       const schema: Tool = {
         name: "simple_tool",
@@ -76,6 +89,107 @@ describe("FunctionBuilder", () => {
 
       expect(func).toBeDefined();
       expect(func.description).toContain("A simple tool with no parameters");
+    });
+  });
+
+  describe("generated function names", () => {
+    const toolNamed = (name: string): Tool => ({
+      name,
+      description: "Test tool",
+      inputSchema: { type: "object" },
+    });
+
+    it("should preserve hyphens, which function-calling APIs accept", () => {
+      const func = builder.createFunctionFromSchema(
+        toolNamed("list-files"),
+        "file-server",
+      );
+
+      expect(func.name).toBe("file-server__list-files");
+    });
+
+    it("should distinguish hyphenated from underscored tool names", () => {
+      const hyphen = builder.createFunctionFromSchema(
+        toolNamed("list-files"),
+        "files",
+      );
+      const underscore = builder.createFunctionFromSchema(
+        toolNamed("list_files"),
+        "files",
+      );
+
+      expect(hyphen.name).toBe("files__list-files");
+      expect(underscore.name).toBe("files__list_files");
+    });
+
+    it("should distinguish hyphenated from underscored server names", () => {
+      const hyphen = builder.createFunctionFromSchema(
+        toolNamed("search"),
+        "web-search",
+      );
+      const underscore = builder.createFunctionFromSchema(
+        toolNamed("search"),
+        "web_search",
+      );
+
+      expect(hyphen.name).toBe("web-search__search");
+      expect(underscore.name).toBe("web_search__search");
+    });
+
+    it("should replace characters that function-calling APIs reject", () => {
+      expect(
+        builder.createFunctionFromSchema(toolNamed("user.profile"), "crm").name,
+      ).toBe("crm__user_profile");
+      expect(
+        builder.createFunctionFromSchema(toolNamed("user/profile"), "erp").name,
+      ).toBe("erp__user_profile");
+      expect(
+        builder.createFunctionFromSchema(toolNamed("user profile"), "hr").name,
+      ).toBe("hr__user_profile");
+    });
+
+    it("should leave a leading digit in a tool name alone", () => {
+      const digit = builder.createFunctionFromSchema(
+        toolNamed("2fa"),
+        "auth-server",
+      );
+      const underscore = builder.createFunctionFromSchema(
+        toolNamed("_2fa"),
+        "auth-server",
+      );
+
+      expect(digit.name).toBe("auth-server__2fa");
+      expect(underscore.name).toBe("auth-server___2fa");
+    });
+
+    it("should prefix a qualified name that starts with a digit", () => {
+      const func = builder.createFunctionFromSchema(
+        toolNamed("search"),
+        "2nd-server",
+      );
+
+      expect(func.name).toBe("_2nd-server__search");
+    });
+
+    it("should not shorten a long name", () => {
+      const toolName = "t".repeat(128);
+
+      const func = builder.createFunctionFromSchema(
+        toolNamed(toolName),
+        "inventory",
+      );
+
+      expect(func.name).toBe(`inventory__${toolName}`);
+      expect(func.name.length).toBeGreaterThan(64);
+    });
+
+    it("should prefix a qualified name that starts with a hyphen", () => {
+      const func = builder.createFunctionFromSchema(
+        toolNamed("search"),
+        "-internal",
+      );
+
+      expect(func.name).toBe("_-internal__search");
     });
   });
 
@@ -251,6 +365,28 @@ describe("FunctionBuilder", () => {
       builder.clearCache();
 
       expect(builder.getCacheSize()).toBe(0);
+    });
+
+    it("should not share a cache entry between distinct name pairs", () => {
+      const nestedTool: Tool = {
+        name: "b__c",
+        description: "test",
+        inputSchema: { type: "object" },
+      };
+      const splitTool: Tool = {
+        name: "c",
+        description: "test",
+        inputSchema: { type: "object" },
+      };
+
+      const nested = builder.createFunctionFromSchema(nestedTool, "a");
+      const split = builder.createFunctionFromSchema(splitTool, "a__b");
+
+      expect(builder.getCacheSize()).toBe(2);
+      expect(nested._serverName).toBe("a");
+      expect(nested._toolName).toBe("b__c");
+      expect(split._serverName).toBe("a__b");
+      expect(split._toolName).toBe("c");
     });
 
     it("should create new functions after cache clear", () => {
