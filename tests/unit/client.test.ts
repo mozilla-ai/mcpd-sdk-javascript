@@ -1570,6 +1570,26 @@ describe("McpdClient", () => {
       expect(tools).toHaveLength(1);
       expect(tools[0]?.name).toBe("math__add");
     });
+
+    it("should keep the type of a daemon-wide error", async () => {
+      const errorModel = {
+        detail: "Authentication required",
+        status: 401,
+        title: "Unauthorized",
+        type: "about:blank",
+      };
+
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        statusText: "Unauthorized",
+        text: async () => JSON.stringify(errorModel),
+      });
+
+      // NOTE: The health check runs before any tool listing, so a daemon-wide
+      // failure never reaches the per-server collection error.
+      await expect(client.getAgentTools()).rejects.toThrow(AuthenticationError);
+    });
   });
 
   describe("PipelineError handling", () => {
