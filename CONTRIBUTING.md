@@ -149,7 +149,12 @@ npm run format:check
 
 # Type checking
 npm run typecheck
+
+# Audit this directory's lock file against published advisories
+npm audit --package-lock-only --audit-level=low
 ```
+
+Run the audit command in each example directory as well; CI checks every lock file in the repository, not only the root one.
 
 ## Releasing
 
@@ -166,6 +171,10 @@ The tag is the single source of truth for the version; a tag that is not valid s
 ## Security Vulnerabilities
 
 If you discover a security vulnerability, please **DO NOT** open a public issue. Report it responsibly by following our [Security Policy](SECURITY.md).
+
+The [security workflow](.github/workflows/security.yaml) audits every committed `package-lock.json` against published advisories, on each pull request and weekly on a schedule. It fails on any advisory of low severity or above, because the build tooling these lock files pin has produced low-severity advisories that still warrant a bump.
+
+The lock file freshness check in the [lint workflow](.github/workflows/lint.yaml) does not cover this. Regenerating a lock file does not move a dependency whose locked version already satisfies every range in the tree, so a flagged version can survive a green freshness check. Clear an advisory by updating the affected package by name.
 
 ## License
 
