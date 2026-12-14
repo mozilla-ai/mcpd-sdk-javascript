@@ -1,0 +1,54 @@
+name: Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Advisories are published without any change to this repository, so the
+  # audit also runs on a timer rather than only on code movement.
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      # Report every affected lock file in one run instead of stopping at the
+      # first failure.
+      fail-fast: false
+      matrix:
+        directory:
+          - .
+          - examples/basic
+          - examples/langchain
+          - examples/vercel-ai
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+
+      - name: Install pinned npm
+        run: |
+          version="$(node -p "require('./package.json').engines.npm")"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: engines.npm must be an exact version, got '$version'"
+            exit 1
+          fi
+          npm install -g "npm@$version"
+
+      - name: Audit dependencies
+        # --package-lock-only resolves from the lock file alone, so no install
+        # is needed. --audit-level=low fails the job on any severity, which is
+        # what a low-severity advisory in a transitive build dependency needs.
+        run: npm audit --package-lock-only --audit-level=low
