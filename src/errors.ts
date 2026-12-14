@@ -21,8 +21,7 @@ export const PIPELINE_FLOW_RESPONSE = "response" as const;
  * Pipeline flow indicating where in the pipeline the failure occurred.
  */
 export type PipelineFlow =
-  | typeof PIPELINE_FLOW_REQUEST
-  | typeof PIPELINE_FLOW_RESPONSE;
+  typeof PIPELINE_FLOW_REQUEST | typeof PIPELINE_FLOW_RESPONSE;
 
 /**
  * Base exception for all mcpd SDK errors.
