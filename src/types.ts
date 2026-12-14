@@ -342,9 +342,7 @@ export interface MapAgentToolsOptions extends BaseAgentToolsOptions {
  * Discriminated union based on the format field.
  */
 export type AgentToolsOptions =
-  | ArrayAgentToolsOptions
-  | ObjectAgentToolsOptions
-  | MapAgentToolsOptions;
+  ArrayAgentToolsOptions | ObjectAgentToolsOptions | MapAgentToolsOptions;
 
 /**
  * Function signature for performing tool calls.
